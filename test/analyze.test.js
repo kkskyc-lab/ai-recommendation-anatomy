@@ -25,6 +25,12 @@ test("특정 AI에만 몰리면 합의도가 할인되고 편향 배지가 붙�
   assert.ok(skewed.badges.some((b) => b.type === "strong-on" && b.surface === "AI-A"));
 });
 
+test("0% 미언급과 극단 편차 진단 배지", () => {
+  const r = analyzeMatrixRow(row([20, 3, 0]), surfaces);
+  assert.ok(r.badges.some((b) => b.type === "zero-on" && b.label.includes("미언급(0%)")));
+  assert.ok(r.badges.some((b) => b.type === "spread-warn"));
+});
+
 test("급상승·하락·신규 신호", () => {
   assert.equal(momentum(2, 7, []).signal, "rising");
   assert.equal(momentum(9, 4, []).signal, "falling");
@@ -109,4 +115,48 @@ test("buildReport가 네 응답을 합쳐 지표를 만든다", () => {
   assert.equal(report.source, "GenRank.com");
   assert.equal(report.entities[0].momentum.signal, "rising");
   assert.ok(report.entities[0].consensus > report.entities[1].consensus);
+  assert.ok(report.entities[0].badges.some((b) => b.type === "rising-trend"));
+  assert.ok(report.entities[0].summary.length > 0);
+});
+
+test("자사 출처 집중·합의도 역전 배지와 1줄 요약", () => {
+  const report = buildReport({
+    rankings: {
+      category: { key: "k", name_ko: "테스트" }, week_start: "2026-12-20",
+      previous_week: "2026-12-13", methodology_version: "7.2", total: 3,
+      rankings: [
+        { id: "e1", slug: "alpha", name: "알파", rank: 1, score: 100, previous_rank: 1 },
+        { id: "e2", slug: "beta", name: "베타", rank: 2, score: 90, previous_rank: 2 },
+        { id: "e3", slug: "palmtour", name: "팜투어", rank: 3, score: 80, previous_rank: 5 },
+      ],
+    },
+    matrix: {
+      window: { from_week: "2026-11-29", to_week: "2026-12-20" }, surfaces,
+      rows: [
+        { id: "e1", ...row([8, 8, 8]) },
+        { id: "e2", ...row([7, 7, 7]) },
+        { id: "e3", ...row([18, 18, 18]) },
+      ],
+    },
+    graph: {
+      window: { from_week: "2026-11-29", to_week: "2026-12-20" },
+      sources: {
+        domains: [
+          { domain: "palmtour.co.kr", type: "directory", answers: 60 },
+          { domain: "blog.naver.com", type: "portal", answers: 40 },
+        ],
+        links: [
+          { domain: "palmtour.co.kr", entity_id: "e3", answers: 60 },
+          { domain: "blog.naver.com", entity_id: "e3", answers: 40 },
+        ],
+      },
+    },
+    history: { weeks: [], points: [] },
+  });
+  const palm = report.entities[2];
+  assert.equal(palm.consensusRank, 1);
+  assert.ok(palm.badges.some((b) => b.label === "자사·단일 출처 집중"));
+  assert.ok(palm.badges.some((b) => b.type === "consensus-inversion"));
+  assert.ok(palm.badges.some((b) => b.type === "rising-trend"));
+  assert.ok(palm.summary.includes("palmtour.co.kr"));
 });

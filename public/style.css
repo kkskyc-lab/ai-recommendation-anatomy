@@ -53,6 +53,11 @@ main{max-width:880px;margin:0 auto;padding:18px 20px 8px}
 .badge.even{background:#14301f;color:var(--good)}
 .badge.source-skew{background:#3a2f12;color:var(--warn)}
 .badge.source-even{background:#14301f;color:var(--good)}
+.badge.zero-on,.badge.spread-warn{background:#3a1a1a;color:var(--bad)}
+.badge.source-concentrated{background:#3a2f12;color:var(--warn)}
+.badge.rising-trend,.badge.consensus-inversion{background:#14301f;color:var(--good)}
+.anatomy-summary{margin:0 0 6px;padding:12px 14px;border-radius:12px;background:var(--panel2);
+  border-left:3px solid var(--accent);font-size:15px;font-weight:600}
 .detail{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}
 .detail h4{margin:14px 0 8px;font-size:14px;color:var(--muted)}
 .surface{display:grid;grid-template-columns:130px 1fr 52px;align-items:center;gap:10px;margin:6px 0;font-size:14px}

@@ -34,11 +34,18 @@ export function analyzeMatrixRow(row, surfaces) {
   if (mean > 0) {
     for (const c of scored) {
       const r = c.rate / 100;
-      if (r >= mean * 1.6 && r - mean >= 0.12) {
+      if (c.mentions === 0) {
+        badges.push({ type: "zero-on", label: `${c.surfaceName} 미언급(0%)`, surface: c.surfaceName });
+      } else if (r >= mean * 1.6 && r - mean >= 0.12) {
         badges.push({ type: "strong-on", label: `${c.surfaceName}에서 강함`, surface: c.surfaceName });
       } else if (r <= mean * 0.45 && mean - r >= 0.12) {
         badges.push({ type: "weak-on", label: `${c.surfaceName}에서 약함`, surface: c.surfaceName });
       }
+    }
+    const minRate = Math.min(...rates), maxRate = Math.max(...rates);
+    const extremeRatio = minRate > 0 && maxRate / minRate >= 4 && spread >= 0.2;
+    if (spread >= 0.35 || extremeRatio) {
+      badges.push({ type: "spread-warn", label: "편차 주의" });
     }
   }
   if (badges.length === 0 && spread <= 0.15 && weightedMean >= 0.25) {
@@ -145,6 +152,58 @@ export function sourceProfile(graph) {
   return { byEntity, topDomains: domains.slice(0, 10), typeShare, badge };
 }
 
+const compactLatin = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+// 도메인이 브랜드 자사 도메인으로 보이는지 (slug·영문명과 도메인 라벨 비교)
+export function isBrandDomain(name, slug, domain) {
+  const parts = String(domain || "").toLowerCase().split(".").filter(Boolean);
+  const krSecondLevel = parts.length >= 3 && parts[parts.length - 1] === "kr"
+    && ["co", "or", "ne", "go", "ac", "re", "pe", "hs", "ms", "es", "sc"].includes(parts[parts.length - 2]);
+  const label = compactLatin(krSecondLevel ? parts[parts.length - 3] : parts[parts.length - 2] || "");
+  if (label.length < 4) return false;
+  const candidates = [compactLatin(slug), compactLatin(name)].filter((s) => s.length >= 4);
+  return candidates.some((c) => c.includes(label) || label.includes(c));
+}
+
+// 신호들을 조합한 1줄 해부 요약
+export function anatomySummary(e) {
+  const parts = [];
+  const zero = (e.badges || []).filter((b) => b.type === "zero-on");
+  const strong = (e.badges || []).find((b) => b.type === "strong-on");
+  const weak = (e.badges || []).find((b) => b.type === "weak-on");
+  if (zero.length) parts.push(`${zero.map((b) => b.surface).join("·")}에서는 아직 언급이 없습니다`);
+  if ((e.badges || []).some((b) => b.type === "spread-warn")) {
+    parts.push(`AI별 언급률 편차가 ${e.spread}%p로 크게 갈립니다`);
+  } else if (strong && weak) {
+    parts.push(`${strong.surface}에서는 강하고 ${weak.surface}에서는 약합니다`);
+  } else if (strong) {
+    parts.push(`${strong.surface}에서 특히 강하게 추천됩니다`);
+  } else if (weak) {
+    parts.push(`${weak.surface}에서는 상대적으로 약합니다`);
+  }
+  if (e.sourceConcentration && e.sourceConcentration.share >= 40) {
+    parts.push(`근거 출처가 ${e.sourceConcentration.domain}에 ${e.sourceConcentration.share}% 몰려 있습니다`);
+  }
+  if ((e.badges || []).some((b) => b.type === "rising-trend")) {
+    parts.push(e.momentum && e.momentum.delta >= 2
+      ? `전주보다 ${e.momentum.delta}계단 오른 상승세입니다`
+      : "최근 순위 추이가 가파르게 오르고 있습니다");
+  }
+  if ((e.badges || []).some((b) => b.type === "consensus-inversion")) {
+    parts.push(`종합 ${e.rank}위보다 합의도는 ${e.consensusRank}위로 더 높습니다`);
+  }
+  if (!parts.length) {
+    if ((e.badges || []).some((b) => b.type === "even")) {
+      parts.push("여러 AI가 고르게 추천해 합의도가 안정적입니다");
+    } else if (e.consensus != null) {
+      parts.push(`합의도 ${e.consensus}점으로 AI 간 추천 강도를 교차 확인해 보세요`);
+    } else {
+      parts.push("아직 해부할 측정 데이터가 충분하지 않습니다");
+    }
+  }
+  return parts.slice(0, 3).join(" · ") + ".";
+}
+
 // rankings + matrix + graph + history → 화면용 리포트
 export function buildReport({ rankings, matrix, graph, history }) {
   const surfaces = matrix.surfaces || [];
@@ -160,16 +219,48 @@ export function buildReport({ rankings, matrix, graph, history }) {
     // 기울기는 마지막 방법론 구간 안에서만
     const lastBreak = points.map((p, i) => (p.breakBefore ? i : -1)).reduce((a, b) => Math.max(a, b), 0);
     const recentPoints = points.slice(lastBreak);
+    const entitySources = sources.byEntity.get(r.id) || [];
+    const sourceTotal = entitySources.reduce((s, x) => s + x.answers, 0);
+    const topSource = entitySources[0] || null;
+    const sourceConcentration = topSource && sourceTotal > 0 ? {
+      domain: topSource.domain,
+      share: round1((topSource.answers / sourceTotal) * 100),
+      brandDomain: isBrandDomain(r.name, r.slug, topSource.domain),
+    } : null;
+    const badges = [...m.badges];
+    if (sourceConcentration && sourceConcentration.share >= 40 && sourceConcentration.brandDomain) {
+      badges.push({ type: "source-concentrated", label: "자사·단일 출처 집중" });
+    } else if (sourceConcentration && sourceConcentration.share >= 55) {
+      badges.push({ type: "source-concentrated", label: "단일 출처 집중" });
+    }
+    const mom = momentum(r.rank, r.previous_rank ?? null, recentPoints);
+    const recentGain = recentPoints.length >= 2
+      ? recentPoints[0].rank - recentPoints[recentPoints.length - 1].rank : 0;
+    if ((mom.delta != null && mom.delta >= 2) || recentGain >= 10 || (mom.slopePerWeek != null && mom.slopePerWeek >= 2)) {
+      badges.push({ type: "rising-trend", label: "상승세" });
+    }
     return {
       id: r.id, slug: r.slug, name: r.name, rank: r.rank,
       previousRank: r.previous_rank ?? null, score: r.score,
       consensus: m.consensus, meanRate: m.meanRate, spread: m.spread,
-      badges: m.badges, cells: m.cells,
-      momentum: momentum(r.rank, r.previous_rank ?? null, recentPoints),
+      badges, cells: m.cells,
+      momentum: mom,
       history: points,
-      sources: (sources.byEntity.get(r.id) || []).slice(0, 6),
+      sources: entitySources.slice(0, 6),
+      sourceConcentration,
     };
   });
+
+  // 합의도 순위 역전: 종합 순위보다 합의도 순위가 뚜렷이 앞설 때만 표시
+  const byConsensus = entities.filter((e) => e.consensus != null)
+    .slice().sort((a, b) => b.consensus - a.consensus || a.rank - b.rank);
+  byConsensus.forEach((e, i) => { e.consensusRank = i + 1; });
+  for (const e of entities) {
+    if (e.consensusRank != null && e.consensusRank <= 5 && e.rank - e.consensusRank >= 2) {
+      e.badges.push({ type: "consensus-inversion", label: "합의도 역전 ↑" });
+    }
+    e.summary = anatomySummary(e);
+  }
 
   return {
     category: {

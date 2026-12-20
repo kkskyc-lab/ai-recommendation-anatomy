@@ -128,6 +128,7 @@ function detailHtml(e) {
     ? e.sources.map((s) => `<b>${esc(s.domain)}</b> ${s.answers}건`).join(" · ")
     : "이 후보로 직접 이어진 출처 기록이 아직 적어요.";
   return `<div class="detail">
+    ${e.summary ? `<p class="anatomy-summary">${esc(e.summary)}</p>` : ""}
     <h4>AI 서비스별 언급률 (최근 4주, 질문 중 이 후보가 나온 비율)</h4>
     ${surfaces || `<p class="src">매트릭스 데이터가 없어요.</p>`}
     <h4>순위 추이</h4>
