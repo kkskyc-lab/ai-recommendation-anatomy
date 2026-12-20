@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 추천 근거 해부기 — AI들이 정말 동의하나요?</title>
+<meta name="description" content="AI 추천을 사기 전에 교차 검증하세요. GenRank.com 데이터로 AI 간 합의도, 편향, 급상승, 출처를 한 화면에서 보여줍니다.">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="hero">
+  <p class="eyebrow">AI 추천 근거 해부기</p>
+  <h1>AI들이 정말<br>동의하고 있나요?</h1>
+  <p class="sub">추천을 사기 전에 교차 검증하세요. 여러 AI가 고르게 미는지, 특정 AI만 미는지, 최근 갑자기 뜬 건지, 근거 출처는 어디인지를 GenRank 측정 데이터로 보여줍니다.</p>
+  <div class="search">
+    <label for="q">무엇을 고르고 계세요?</label>
+    <input id="q" type="search" placeholder="예: 여행사, 호텔, 치과, 노트북" autocomplete="off">
+    <div id="suggestions" class="suggestions" hidden></div>
+  </div>
+  <div class="quick" id="quick"></div>
+</header>
+
+<main id="main" hidden>
+  <section class="report-head">
+    <div>
+      <h2 id="catName"></h2>
+      <p id="catMeta" class="meta"></p>
+    </div>
+    <div id="sourceBadge"></div>
+  </section>
+  <p class="howto">합의도 점수는 AI 6곳의 언급률을 가중 평균하고 편차가 크면 할인한 값입니다. 카드를 누르면 AI별 언급률·추이·출처가 펼쳐집니다.</p>
+  <section id="cards" class="cards"></section>
+  <section class="domains">
+    <h3>이 카테고리에서 AI가 주로 본 출처</h3>
+    <div id="domainList"></div>
+  </section>
+</main>
+
+<p id="status" class="status" role="status"></p>
+
+<footer>
+  <p id="measureLine">측정 주와 출처는 카테고리를 고르면 결과 영역에 표시됩니다.</p>
+  <p>출처: GenRank.com · 합의도·편향·급상승·출처 편중 지표는 GenRank API 응답에서 계산했습니다.</p>
+  <p class="fine">이 도구는 선택을 돕는 참고 정보입니다. 가격·재고·조건은 판매처에서 최종 확인하세요.</p>
+</footer>
+<script src="/app.js" defer></script>
+</body>
+</html>
