@@ -88,11 +88,12 @@ function badgeHtml(b) {
 function sparkline(points) {
   const pts = (points || []).filter((p) => p.rank != null);
   if (pts.length < 2) return `<p class="src">추이를 그릴 만큼 측정 주가 쌓이지 않았어요.</p>`;
-  const w = 640, h = 72, pad = 8;
+  const w = 640, h = 92, pad = 8, topPad = 26, bottomPad = 18;
   const ranks = pts.map((p) => p.rank);
   const min = Math.min(...ranks), max = Math.max(...ranks);
   const x = (i) => pad + (i * (w - pad * 2)) / (pts.length - 1);
-  const y = (r) => pad + ((r - min) / Math.max(1, max - min)) * (h - pad * 2 - 14);
+  // 상단에 라벨 전용 여백을 고정 확보해 추이 선이 어떤 순위에서도 라벨과 겹치지 않게 합니다.
+  const y = (r) => topPad + ((r - min) / Math.max(1, max - min)) * (h - topPad - bottomPad);
   // 방법론 경계(breakBefore)에서 선을 끊어 구간별로 그림
   const segments = [];
   let seg = [];
@@ -101,9 +102,14 @@ function sparkline(points) {
     seg.push(`${x(i).toFixed(1)},${y(p.rank).toFixed(1)}`);
   });
   if (seg.length) segments.push(seg);
-  const breaks = pts.map((p, i) => p.breakBefore
-    ? `<line class="break" x1="${x(i)}" y1="4" x2="${x(i)}" y2="${h - 16}"/><text x="${x(i) + 3}" y="12">측정 방식 변경</text>`
-    : "").join("");
+  const breaks = pts.map((p, i) => {
+    if (!p.breakBefore) return "";
+    const bx = x(i);
+    const nearRight = bx > w - 120;
+    const tx = nearRight ? bx - 4 : bx + 4;
+    const anchor = nearRight ? ` text-anchor="end"` : "";
+    return `<line class="break" x1="${bx}" y1="16" x2="${bx}" y2="${h - bottomPad}"/><text class="break-label" x="${tx}" y="12"${anchor}>측정 방식 변경</text>`;
+  }).join("");
   const lines = segments.filter((s) => s.length > 1)
     .map((s) => `<polyline points="${s.join(" ")}"/>`).join("");
   return `<svg class="spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="순위 추이">
