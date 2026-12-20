@@ -123,9 +123,11 @@ function sparkline(points) {
 
 function detailHtml(e) {
   const surfaces = (e.cells || []).map((c) => `
-    <div class="surface"><span>${esc(c.surfaceName)}</span>
+    <div class="surface">
+      <div class="surface-head"><span class="surface-name">${esc(c.surfaceName)}</span>
+        <span class="pct">${c.rate}%</span></div>
       <span class="track"><i style="width:${Math.min(100, c.rate)}%"></i></span>
-      <span class="pct">${c.rate}%</span></div>`).join("");
+    </div>`).join("");
   const srcs = (e.sources || []).length
     ? e.sources.map((s) => `<b>${esc(s.domain)}</b> ${s.answers}건`).join(" · ")
     : "이 후보로 직접 이어진 출처 기록이 아직 적어요.";
