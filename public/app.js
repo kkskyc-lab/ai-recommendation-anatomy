@@ -5,6 +5,8 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
 
 let categories = [];
 let debounce = null;
+let currentReport = null;
+let sortMode = "rank";
 
 async function loadCategories() {
   try {
@@ -138,27 +140,45 @@ function detailHtml(e) {
   </div>`;
 }
 
-function renderReport(r) {
-  $("main").hidden = false;
-  $("catName").textContent = r.category.name;
-  const win = r.window ? `${r.window.from_week} ~ ${r.window.to_week}` : r.weekStart;
-  $("catMeta").textContent =
-    `측정 주 ${r.weekStart} 시작 · 언급률 창 ${win} · 후보 ${r.category.total}곳 중 상위 ${r.entities.length}곳 · 출처: GenRank.com`;
-  $("sourceBadge").innerHTML = badgeHtml(r.sourceBadge);
-  $("measureLine").textContent =
-    `측정 주: ${r.weekStart} 시작 (전주 ${r.previousWeek || "-"}), 방법론 ${r.methodologyVersion || "-"} · 출처: GenRank.com`;
+function sortedEntities() {
+  const list = [...(currentReport?.entities || [])];
+  if (sortMode === "consensus") {
+    list.sort((a, b) => (b.consensus ?? -1) - (a.consensus ?? -1) || a.rank - b.rank);
+  } else if (sortMode === "spread") {
+    list.sort((a, b) => (b.spread ?? -1) - (a.spread ?? -1) || a.rank - b.rank);
+  } else {
+    list.sort((a, b) => a.rank - b.rank);
+  }
+  return list;
+}
 
-  $("cards").innerHTML = r.entities.map((e, i) => `
+function renderQuickSummary(r) {
+  const overall = [...r.entities].sort((a, b) => a.rank - b.rank)[0];
+  const consensusTop = r.entities.filter((e) => e.consensus != null)
+    .slice().sort((a, b) => b.consensus - a.consensus || a.rank - b.rank)[0];
+  if (!overall || !consensusTop) { $("quickSummary").innerHTML = ""; return; }
+  const same = overall.id === consensusTop.id;
+  $("quickSummary").innerHTML = `
+    <h3>이 카테고리 3초 해부 요약</h3>
+    <p>종합 1위는 <b>${esc(overall.name)}</b>(합의도 ${overall.consensus ?? "-"}점),
+    합의도 1위는 <b>${esc(consensusTop.name)}</b>(${consensusTop.consensus}점, 종합 ${consensusTop.rank}위)입니다.
+    ${same ? "두 기준이 일치해 AI들의 선택이 한곳으로 모입니다."
+      : "종합 순위와 AI 합의도가 갈리니, 아래 카드에서 편차와 출처를 확인해 보세요."}</p>`;
+}
+
+function renderCards() {
+  const entities = sortedEntities();
+  $("cards").innerHTML = entities.map((e, i) => `
     <article class="card">
-      <button type="button" class="card-head" data-i="${i}" aria-expanded="false">
-        <span class="rank">${e.rank}</span>
+      <button type="button" class="card-head" data-i="${i}" aria-expanded="${i === 0}">
+        <span class="rank"><small>종합</small>${e.rank}</span>
         <span><span class="name">${esc(e.name)}</span><br>
           <span class="momentum ${esc(e.momentum.signal)}">${esc(e.momentum.label)}</span></span>
         <span class="score"><b>${e.consensus ?? "-"}</b><span>합의도 점수</span></span>
       </button>
       <div class="bar"><i style="width:${e.consensus ?? 0}%"></i></div>
       <div class="badges">${(e.badges || []).map(badgeHtml).join("")}</div>
-      <div class="detail-slot" hidden>${detailHtml(e)}</div>
+      <div class="detail-slot"${i === 0 ? "" : " hidden"}>${detailHtml(e)}</div>
     </article>`).join("");
 
   for (const head of $("cards").querySelectorAll(".card-head")) {
@@ -169,6 +189,30 @@ function renderReport(r) {
       head.setAttribute("aria-expanded", String(open));
     });
   }
+}
+
+for (const btn of document.querySelectorAll(".sort-bar button[data-sort]")) {
+  btn.addEventListener("click", () => {
+    sortMode = btn.dataset.sort;
+    for (const b of document.querySelectorAll(".sort-bar button[data-sort]")) {
+      b.setAttribute("aria-pressed", String(b === btn));
+    }
+    if (currentReport) renderCards();
+  });
+}
+
+function renderReport(r) {
+  currentReport = r;
+  $("main").hidden = false;
+  $("catName").textContent = r.category.name;
+  const win = r.window ? `${r.window.from_week} ~ ${r.window.to_week}` : r.weekStart;
+  $("catMeta").textContent =
+    `측정 주 ${r.weekStart} 시작 · 언급률 창 ${win} · 후보 ${r.category.total}곳 중 상위 ${r.entities.length}곳 · 출처: GenRank.com`;
+  $("sourceBadge").innerHTML = badgeHtml(r.sourceBadge);
+  $("measureLine").textContent =
+    `측정 주: ${r.weekStart} 시작 (전주 ${r.previousWeek || "-"}), 방법론 ${r.methodologyVersion || "-"} · 출처: GenRank.com`;
+  renderQuickSummary(r);
+  renderCards();
 
   const typeLabel = { portal: "포털", social: "소셜·영상", directory: "디렉터리·공식", other: "기타" };
   $("domainList").innerHTML = (r.topDomains || []).map((d) =>
