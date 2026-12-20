@@ -8,20 +8,25 @@ let debounce = null;
 let currentReport = null;
 let sortMode = "rank";
 
+const DEFAULT_CATEGORY_KEY = "services-travel-booking"; // 여행사 및 예약 플랫폼
+
 async function loadCategories() {
+  let firstKey = DEFAULT_CATEGORY_KEY;
   try {
     const res = await fetch("/api/categories");
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "카테고리를 불러오지 못했습니다.");
     categories = data.categories || [];
     renderQuick();
-    // 첫 화면부터 실제 리포트를 보여줍니다 (측정 주·출처가 바로 보이도록).
-    const first = categories.find((c) => c.key === "services-travel-booking")
+    const first = categories.find((c) => c.key === DEFAULT_CATEGORY_KEY)
       || categories.filter((c) => c.brands >= 50).sort((a, b) => b.brands - a.brands)[0];
-    if (first) loadReport(first.key);
+    if (first) firstKey = first.key;
   } catch (e) {
-    setStatus(e.message + " 새로고침해 주세요.");
+    // 카테고리 목록이 실패해도 대표 카테고리 리포트는 바로 시도합니다.
+    setStatus("카테고리 목록을 불러오지 못해 대표 카테고리부터 보여드립니다.");
   }
+  // 첫 접속부터 실제 리포트를 자동 로드합니다 (측정 주·출처가 바로 보이도록).
+  loadReport(firstKey, { initial: true });
 }
 
 const QUICK_WORDS = ["여행사 및 예약", "호텔", "치과", "노트북", "화장품", "배달"];
@@ -69,7 +74,7 @@ function showSuggestions(q) {
   }
 }
 
-async function loadReport(key) {
+async function loadReport(key, { initial = false, attempt = 0 } = {}) {
   setStatus("AI들의 답을 해부하는 중…");
   try {
     const res = await fetch(`/api/report?key=${encodeURIComponent(key)}`);
@@ -79,6 +84,11 @@ async function loadReport(key) {
     setStatus("");
     $("main").scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (e) {
+    if (initial && attempt < 2) {
+      setStatus("대표 카테고리 리포트를 다시 불러오는 중…");
+      setTimeout(() => loadReport(key, { initial: true, attempt: attempt + 1 }), 4000 * (attempt + 1));
+      return;
+    }
     setStatus(e.message);
   }
 }
