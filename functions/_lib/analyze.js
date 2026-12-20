@@ -92,19 +92,44 @@ export function historyByEntity(history) {
   return byEntity;
 }
 
+// m.blog.naver.com 같은 모바일 서브도메인을 기본 도메인으로 정규화
+export function normalizeDomain(domain) {
+  return String(domain || "").trim().toLowerCase().replace(/^m\./, "");
+}
+
 // 출처 그래프 → 엔터티별 출처 도메인과 카테고리 전체 출처 편중도
 export function sourceProfile(graph) {
-  const domains = (graph.sources && graph.sources.domains) || [];
+  const rawDomains = (graph.sources && graph.sources.domains) || [];
   const links = (graph.sources && graph.sources.links) || [];
+  // m. 서브도메인을 기본 도메인으로 합산 (유형은 답변 수가 많은 쪽을 대표로)
+  const domainMap = new Map();
+  for (const d of rawDomains) {
+    const domain = normalizeDomain(d.domain);
+    if (!domain) continue;
+    const prev = domainMap.get(domain);
+    if (!prev) domainMap.set(domain, { domain, type: d.type, answers: d.answers || 0 });
+    else {
+      if ((d.answers || 0) > prev.answers) prev.type = d.type;
+      prev.answers += d.answers || 0;
+    }
+  }
+  const domains = [...domainMap.values()].sort((a, b) => b.answers - a.answers);
   const typeByDomain = new Map(domains.map((d) => [d.domain, d.type]));
   const byEntity = new Map();
   for (const link of links) {
-    if (!byEntity.has(link.entity_id)) byEntity.set(link.entity_id, []);
-    byEntity.get(link.entity_id).push({
-      domain: link.domain, type: typeByDomain.get(link.domain) || "other", answers: link.answers,
+    const domain = normalizeDomain(link.domain);
+    if (!domain) continue;
+    if (!byEntity.has(link.entity_id)) byEntity.set(link.entity_id, new Map());
+    const perDomain = byEntity.get(link.entity_id);
+    const prev = perDomain.get(domain);
+    if (prev) prev.answers += link.answers || 0;
+    else perDomain.set(domain, {
+      domain, type: typeByDomain.get(domain) || "other", answers: link.answers || 0,
     });
   }
-  for (const list of byEntity.values()) list.sort((a, b) => b.answers - a.answers);
+  for (const [id, perDomain] of byEntity) {
+    byEntity.set(id, [...perDomain.values()].sort((a, b) => b.answers - a.answers));
+  }
 
   const totalAnswers = domains.reduce((s, d) => s + d.answers, 0);
   const byType = {};

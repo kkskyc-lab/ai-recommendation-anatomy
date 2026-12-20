@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyzeMatrixRow, momentum, historyByEntity, sourceProfile, buildReport } from "../functions/_lib/analyze.js";
+import { analyzeMatrixRow, momentum, historyByEntity, sourceProfile, buildReport, normalizeDomain } from "../functions/_lib/analyze.js";
 
 const surfaces = [
   { model_id: "a", name: "AI-A", weight: 25 },
@@ -63,6 +63,27 @@ test("출처 편중 배지", () => {
   });
   assert.equal(p.badge.type, "source-skew");
   assert.equal(p.byEntity.get("e1")[0].type, "portal");
+});
+
+test("m. 서브도메인을 기본 도메인으로 병합", () => {
+  assert.equal(normalizeDomain("m.blog.naver.com"), "blog.naver.com");
+  const p = sourceProfile({
+    sources: {
+      domains: [
+        { domain: "blog.naver.com", type: "portal", answers: 300 },
+        { domain: "m.blog.naver.com", type: "portal", answers: 65 },
+        { domain: "youtube.com", type: "social", answers: 166 },
+      ],
+      links: [
+        { domain: "blog.naver.com", entity_id: "e1", answers: 20 },
+        { domain: "m.blog.naver.com", entity_id: "e1", answers: 10 },
+      ],
+    },
+  });
+  assert.equal(p.topDomains[0].domain, "blog.naver.com");
+  assert.equal(p.topDomains[0].answers, 365);
+  assert.equal(p.byEntity.get("e1").length, 1);
+  assert.equal(p.byEntity.get("e1")[0].answers, 30);
 });
 
 test("buildReport가 네 응답을 합쳐 지표를 만든다", () => {
