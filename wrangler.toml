@@ -1,0 +1,6 @@
+name = "ai-recommendation-anatomy"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-21"
+
+# GENRANK_API_KEY 는 Cloudflare Pages 환경변수(서버 전용)로 설정합니다.
+# 이 파일과 저장소에는 키를 넣지 않습니다.
