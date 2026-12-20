@@ -13,6 +13,10 @@ async function loadCategories() {
     if (!res.ok) throw new Error(data.error || "카테고리를 불러오지 못했습니다.");
     categories = data.categories || [];
     renderQuick();
+    // 첫 화면부터 실제 리포트를 보여줍니다 (측정 주·출처가 바로 보이도록).
+    const first = categories.find((c) => c.key === "services-travel-booking")
+      || categories.filter((c) => c.brands >= 50).sort((a, b) => b.brands - a.brands)[0];
+    if (first) loadReport(first.key);
   } catch (e) {
     setStatus(e.message + " 새로고침해 주세요.");
   }

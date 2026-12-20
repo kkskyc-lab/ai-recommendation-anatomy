@@ -1,1 +1,11 @@
-{"description":"AI 추천 근거 해부기 — GenRank.com 데이터로 AI 간 합의도와 추세를 교차 검증하는 소비자 도구","name":"ai-recommendation-anatomy","private":true,"scripts":{"dev":"wrangler pages dev public","test":"node --test test/"},"type":"module","version":"0.1.0"}
+{
+  "description": "AI 추천 근거 해부기 — GenRank.com 데이터로 AI 간 합의도와 추세를 교차 검증하는 소비자 도구",
+  "name": "ai-recommendation-anatomy",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler pages dev public",
+    "test": "node --test test/analyze.test.js"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}
