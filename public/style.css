@@ -106,7 +106,8 @@ footer .fine{font-size:12.5px}
 
 .spread-value{display:inline-block;margin-left:8px;color:var(--warn);font-size:13px;font-weight:700}
 .src.fine{font-size:12.5px}
-.to-top{position:fixed;right:16px;bottom:16px;z-index:20;width:44px;height:44px;border-radius:50%;
-  border:1px solid var(--line);background:var(--chip);color:var(--text);font-size:18px;cursor:pointer;
-  box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.to-top{position:fixed;right:10px;bottom:10px;z-index:20;width:36px;height:36px;border-radius:50%;
+  border:1px solid var(--line);background:var(--chip);color:var(--text);font-size:15px;cursor:pointer;
+  opacity:.75;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.to-top:hover,.to-top:focus-visible{opacity:1}
 .to-top[hidden]{display:none}

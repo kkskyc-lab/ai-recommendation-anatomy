@@ -243,11 +243,13 @@ function sparkline(points) {
 }
 
 function detailHtml(e) {
+  // 언급률이 낮은 분산 카테고리에서도 차이가 보이도록 카드 최고 언급률 대비 상대 길이로 그립니다.
+  const maxRate = Math.max(0, ...(e.cells || []).map((c) => c.rate || 0));
   const surfaces = (e.cells || []).map((c) => `
     <div class="surface">
       <div class="surface-head"><span class="surface-name">${esc(c.surfaceName)}</span>
         <span class="pct">${c.rate}%</span></div>
-      <span class="track"><i style="width:${Math.min(100, c.rate)}%"></i></span>
+      <span class="track"><i style="width:${maxRate > 0 ? Math.min(100, (c.rate / maxRate) * 100) : 0}%"></i></span>
     </div>`).join("");
   const omitted = e.sourcesOmitted?.answers > 0
     ? ` · 외 ${e.sourcesOmitted.answers}건 (${e.sourcesOmitted.domains}개 도메인)` : "";
@@ -260,7 +262,7 @@ function detailHtml(e) {
   const period = periodOf(currentReport);
   return `<div class="detail">
     ${e.summary ? `<p class="anatomy-summary">${esc(e.summary)}</p>` : ""}
-    <h4>AI 서비스별 언급률 (${esc(period.label)}, 질문 중 이 후보가 나온 비율)</h4>
+    <h4>AI 서비스별 언급률 (${esc(period.label)}, 질문 중 이 후보가 나온 비율) (막대는 최고 언급률 대비 상대 길이)</h4>
     ${topLine}
     ${surfaces || `<p class="src">매트릭스 데이터가 없어요.</p>`}
     <h4>순위 추이</h4>
