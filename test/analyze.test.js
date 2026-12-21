@@ -115,7 +115,8 @@ test("buildReport가 네 응답을 합쳐 지표를 만든다", () => {
   assert.equal(report.source, "GenRank.com");
   assert.equal(report.entities[0].momentum.signal, "rising");
   assert.ok(report.entities[0].consensus > report.entities[1].consensus);
-  assert.ok(report.entities[0].badges.some((b) => b.type === "rising-trend"));
+  assert.equal(report.entities[0].risingTrend, true);
+  assert.ok(!report.entities[0].badges.some((b) => b.type === "rising-trend"));
   assert.ok(report.entities[0].summary.length > 0);
 });
 
@@ -157,7 +158,8 @@ test("자사 출처 집중·합의도 역전 배지와 1줄 요약", () => {
   assert.equal(palm.consensusRank, 1);
   assert.ok(palm.badges.some((b) => b.label === "자사·단일 출처 집중"));
   assert.ok(palm.badges.some((b) => b.type === "consensus-inversion"));
-  assert.ok(palm.badges.some((b) => b.type === "rising-trend"));
+  assert.equal(palm.risingTrend, true);
+  assert.ok(!palm.badges.some((b) => b.type === "rising-trend"));
   assert.ok(palm.summary.includes("palmtour.co.kr"));
 });
 
@@ -205,4 +207,17 @@ test("출처 집중 요약에 분자/분모 병기, 생략 출처 집계", () =>
   assert.equal(report.window.weeks, 4);
   assert.ok(e.summary.includes("20/35건, 57.1%"));
   assert.equal(e.sourcesTotal, 35);
+});
+
+test("미언급 배지 그룹핑: 1곳은 모델명, 2곳 이상은 단일 배지", () => {
+  const one = analyzeMatrixRow(row([20, 3, 0]), surfaces);
+  const oneZero = one.badges.filter((b) => b.type === "zero-on");
+  assert.equal(oneZero.length, 1);
+  assert.equal(oneZero[0].label, "AI-C 미언급(0%)");
+
+  const many = analyzeMatrixRow(row([20, 0, 0]), surfaces);
+  const manyZero = many.badges.filter((b) => b.type === "zero-on");
+  assert.equal(manyZero.length, 1);
+  assert.equal(manyZero[0].label, "AI 2곳 미언급(0%)");
+  assert.deepEqual(manyZero[0].surfaces, ["AI-B", "AI-C"]);
 });

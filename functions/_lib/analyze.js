@@ -61,10 +61,20 @@ export function analyzeMatrixRow(row, surfaces) {
   const badges = [];
   const mean = rates.reduce((s, r) => s + r, 0) / rates.length;
   if (mean > 0) {
+    // 미언급 모델은 한 배지로 묶습니다. 1곳이면 모델명을, 2곳 이상이면 개수만 표기하고
+    // 구체적 모델명은 펼친 카드의 요약 박스(anatomySummary)에서 확인하게 합니다.
+    const zeroSurfaces = scored.filter((c) => c.mentions === 0).map((c) => c.surfaceName);
+    if (zeroSurfaces.length === 1) {
+      badges.push({ type: "zero-on", label: `${zeroSurfaces[0]} 미언급(0%)`,
+        surface: zeroSurfaces[0], surfaces: zeroSurfaces, count: 1 });
+    } else if (zeroSurfaces.length >= 2) {
+      badges.push({ type: "zero-on", label: `AI ${zeroSurfaces.length}곳 미언급(0%)`,
+        surfaces: zeroSurfaces, count: zeroSurfaces.length });
+    }
     for (const c of scored) {
       const r = c.rate / 100;
       if (c.mentions === 0) {
-        badges.push({ type: "zero-on", label: `${c.surfaceName} 미언급(0%)`, surface: c.surfaceName });
+        continue;
       } else if (r >= mean * 1.6 && r - mean >= 0.12) {
         badges.push({ type: "strong-on", label: `${c.surfaceName}에서 강함`, surface: c.surfaceName });
       } else if (r <= mean * 0.45 && mean - r >= 0.12) {
@@ -219,10 +229,11 @@ export function isBrandDomain(name, slug, domain) {
 // 신호들을 조합한 1줄 해부 요약
 export function anatomySummary(e) {
   const parts = [];
-  const zero = (e.badges || []).filter((b) => b.type === "zero-on");
+  const zeroNames = (e.badges || []).filter((b) => b.type === "zero-on")
+    .flatMap((b) => b.surfaces || (b.surface ? [b.surface] : []));
   const strong = (e.badges || []).find((b) => b.type === "strong-on");
   const weak = (e.badges || []).find((b) => b.type === "weak-on");
-  if (zero.length) parts.push(`${zero.map((b) => b.surface).join("·")}에서는 아직 언급이 없습니다`);
+  if (zeroNames.length) parts.push(`${zeroNames.join("·")}에서는 아직 언급이 없습니다`);
   if ((e.badges || []).some((b) => b.type === "spread-warn")) {
     parts.push(`AI별 언급률 편차가 ${e.spread}%p로 크게 갈립니다`);
   } else if (strong && weak) {
@@ -239,7 +250,7 @@ export function anatomySummary(e) {
     const c = e.sourceConcentration;
     parts.push(`근거 출처가 ${c.domain}에 ${c.answers}/${c.total}건, ${c.share}% 몰려 있습니다`);
   }
-  if ((e.badges || []).some((b) => b.type === "rising-trend")) {
+  if (e.risingTrend) {
     parts.push(e.momentum && e.momentum.delta >= 2
       ? `전주보다 ${e.momentum.delta}계단 오른 상승세입니다`
       : "최근 순위 추이가 가파르게 오르고 있습니다");
@@ -306,16 +317,17 @@ export function buildReport({ rankings, matrix, graph, history }) {
     const mom = momentum(r.rank, r.previous_rank ?? null, recentPoints);
     const recentGain = recentPoints.length >= 2
       ? recentPoints[0].rank - recentPoints[recentPoints.length - 1].rank : 0;
-    if ((mom.delta != null && mom.delta >= 2) || recentGain >= 10 || (mom.slopePerWeek != null && mom.slopePerWeek >= 2)) {
-      badges.push({ type: "rising-trend", label: "상승세" });
-    }
+    // 카드 상단에 상승 ▲N/급상승 ▲N이 이미 표시되므로 하단 "상승세" 배지는 만들지 않고,
+    // 요약 문장용 신호로만 남깁니다.
+    const risingTrend = (mom.delta != null && mom.delta >= 2) || recentGain >= 10
+      || (mom.slopePerWeek != null && mom.slopePerWeek >= 2);
     return {
       id: r.id, slug: r.slug, name: r.name, rank: r.rank,
       previousRank: r.previous_rank ?? null, score: r.score,
       consensus: m.consensus, meanRate: m.meanRate, spread: m.spread,
       topSurfaces: m.topSurfaces || [],
       badges, cells: m.cells,
-      momentum: mom,
+      momentum: mom, risingTrend,
       history: points,
       sources: entitySources.slice(0, 6),
       sourcesTotal: sourceTotal,
