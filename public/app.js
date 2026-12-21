@@ -289,9 +289,15 @@ function renderQuickSummary(r) {
     .slice().sort((a, b) => b.consensus - a.consensus || a.rank - b.rank)[0];
   if (!overall || !consensusTop) { $("quickSummary").innerHTML = ""; return; }
   const same = overall.id === consensusTop.id;
+  // 1위가 일치해도 합의도가 낮거나 미언급 AI가 있으면 "한곳으로 모인다"고 단정하지 않습니다.
+  const dispersed = same && ((overall.consensus ?? 0) < 20
+    || (overall.badges || []).some((b) => b.type === "zero-on"));
   $("quickSummary").innerHTML = `
     <h3>이 카테고리 3초 해부 요약</h3>
-    ${same
+    ${dispersed
+      ? `<p>종합·합의도 1위 모두 <b>${esc(overall.name)}</b>(${overall.consensus ?? "-"}점)입니다.
+         종합·합의도 1위는 일치하지만, 후보가 많아 AI별 편차가 남아 있습니다.</p>`
+      : same
       ? `<p>종합·합의도 1위 모두 <b>${esc(overall.name)}</b>(${overall.consensus ?? "-"}점)입니다.
          두 기준이 일치해 AI들의 선택이 한곳으로 모입니다.</p>`
       : `<p>종합 1위는 <b>${esc(overall.name)}</b>(합의도 ${overall.consensus ?? "-"}점),
