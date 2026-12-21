@@ -26,7 +26,7 @@ const englishKeys = new Set(), brandSplits = [], purchaseMixed = [];
 
 for (const [i, pick] of picks.entries()) {
   if (i > 0) await sleep(26000); // 분당 한도(10회) 회피: 리포트 1건=API 4회
-  const r = await getJson(`/api/report?key=${encodeURIComponent(pick.key)}`);
+  const r = await getJson(`/api/report?key=${encodeURIComponent(pick.key)}&v=2`);
   const overall = [...r.entities].sort((a, b) => a.rank - b.rank)[0];
   const consensusTop = r.entities.filter((e) => e.consensus != null)
     .slice().sort((a, b) => b.consensus - a.consensus || a.rank - b.rank)[0];

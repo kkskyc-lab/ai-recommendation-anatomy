@@ -43,7 +43,7 @@ async function loadCategories() {
     renderQuickFallback();
   }
   // 지난번 보던(또는 대표) 카테고리 결과를 먼저 즉시 보여줍니다.
-  const cachedReport = store.get(`anatomy:report:${lastKey}`);
+  const cachedReport = store.get(`anatomy:report:v2:${lastKey}`);
   if (cachedReport?.data) {
     currentKey = lastKey;
     renderReport(cachedReport.data);
@@ -146,7 +146,7 @@ function showSuggestions(q) {
 
 async function loadReport(key, { initial = false, force = false } = {}) {
   if (inflight.has(key)) return inflight.get(key);
-  const cached = store.get(`anatomy:report:${key}`);
+  const cached = store.get(`anatomy:report:v2:${key}`);
   if (!force && fresh(cached, REPORT_TTL_MS)) {
     currentKey = key;
     store.set("anatomy:lastKey", key);
@@ -158,14 +158,14 @@ async function loadReport(key, { initial = false, force = false } = {}) {
   if (!currentReport) setStatus("AI들의 답을 해부하는 중…");
   const task = (async () => {
     try {
-      const res = await fetch(`/api/report?key=${encodeURIComponent(key)}`);
+      const res = await fetch(`/api/report?key=${encodeURIComponent(key)}&v=2`);
       const data = await res.json();
       if (!res.ok) {
         const err = new Error(data.error || "리포트를 불러오지 못했습니다.");
         err.retryAfter = data.retryAfter || null;
         throw err;
       }
-      store.set(`anatomy:report:${key}`, { at: Date.now(), data });
+      store.set(`anatomy:report:v2:${key}`, { at: Date.now(), data });
       currentKey = key;
       store.set("anatomy:lastKey", key);
       renderReport(data);
