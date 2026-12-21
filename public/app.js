@@ -6,27 +6,73 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
 let categories = [];
 let debounce = null;
 let currentReport = null;
+let currentKey = null;
 let sortMode = "rank";
+const inflight = new Map();
 
 const DEFAULT_CATEGORY_KEY = "services-travel-booking"; // 여행사 및 예약 플랫폼
+const CATEGORIES_TTL_MS = 24 * 3600 * 1000;
+const REPORT_TTL_MS = 12 * 3600 * 1000;
+
+// 브라우저 저장소 캐시: 새로고침해도 버튼·결과가 사라지지 않고,
+// 신선한 캐시가 있으면 서버 호출 자체를 하지 않아 API 한도를 아낍니다.
+const store = {
+  get(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 용량 초과 등 무시 */ } },
+};
+const fresh = (entry, ttl) => entry && Date.now() - entry.at < ttl;
+
+let alertRetryFn = null;
+function showAlert(msg, retryFn) {
+  $("alertMsg").textContent = msg;
+  alertRetryFn = retryFn || null;
+  $("alertRetry").hidden = !retryFn;
+  $("alert").hidden = false;
+}
+function hideAlert() { $("alert").hidden = true; alertRetryFn = null; }
+$("alertRetry").addEventListener("click", () => { const fn = alertRetryFn; hideAlert(); if (fn) fn(); });
+$("alertClose").addEventListener("click", hideAlert);
 
 async function loadCategories() {
-  let firstKey = DEFAULT_CATEGORY_KEY;
-  try {
-    const res = await fetch("/api/categories");
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "카테고리를 불러오지 못했습니다.");
-    categories = data.categories || [];
+  const lastKey = store.get("anatomy:lastKey") || DEFAULT_CATEGORY_KEY;
+  const cachedCats = store.get("anatomy:categories");
+  if (cachedCats?.categories?.length) {
+    categories = cachedCats.categories;
     renderQuick();
-    const first = categories.find((c) => c.key === DEFAULT_CATEGORY_KEY)
-      || categories.filter((c) => c.brands >= 50).sort((a, b) => b.brands - a.brands)[0];
-    if (first) firstKey = first.key;
-  } catch (e) {
-    // 카테고리 목록이 실패해도 대표 카테고리 리포트는 바로 시도합니다.
-    setStatus("카테고리 목록을 불러오지 못해 대표 카테고리부터 보여드립니다.");
+  } else {
+    renderQuickFallback();
   }
-  // 첫 접속부터 실제 리포트를 자동 로드합니다 (측정 주·출처가 바로 보이도록).
-  loadReport(firstKey, { initial: true });
+  // 지난번 보던(또는 대표) 카테고리 결과를 먼저 즉시 보여줍니다.
+  const cachedReport = store.get(`anatomy:report:${lastKey}`);
+  if (cachedReport?.data) {
+    currentKey = lastKey;
+    renderReport(cachedReport.data);
+    setStatus("");
+  }
+  if (!fresh(cachedCats, CATEGORIES_TTL_MS)) {
+    try {
+      const res = await fetch("/api/categories");
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "카테고리를 불러오지 못했습니다.");
+      categories = data.categories || [];
+      store.set("anatomy:categories", { at: Date.now(), categories });
+      renderQuick();
+    } catch (e) {
+      if (!categories.length) {
+        showAlert("카테고리 목록을 불러오지 못했어요. " + e.message, loadCategories);
+      }
+    }
+  }
+  if (!fresh(cachedReport, REPORT_TTL_MS)) {
+    loadReport(lastKey, { initial: !cachedReport });
+  }
+}
+
+function renderQuickFallback() {
+  $("quick").innerHTML =
+    `<button type="button" data-key="${DEFAULT_CATEGORY_KEY}">여행사 및 예약 플랫폼</button>`;
+  $("quick").querySelector("button")
+    .addEventListener("click", () => loadReport(DEFAULT_CATEGORY_KEY));
 }
 
 const QUICK_WORDS = ["여행사 및 예약", "호텔", "치과", "노트북", "화장품", "배달"];
@@ -53,13 +99,37 @@ $("q").addEventListener("input", (e) => {
   debounce = setTimeout(() => showSuggestions(q), 180);
 });
 
-function showSuggestions(q) {
-  const box = $("suggestions");
-  if (!q) { box.hidden = true; box.innerHTML = ""; return; }
-  const hits = categories
+$("q").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  clearTimeout(debounce);
+  const q = e.target.value.trim();
+  if (!q) return;
+  const first = findHits(q)[0];
+  if (first) {
+    $("suggestions").hidden = true;
+    loadReport(first.key);
+  } else {
+    showSuggestions(q);
+  }
+});
+
+function findHits(q) {
+  return categories
     .filter((c) => c.name.includes(q) || (c.leaders || []).some((n) => n.includes(q)))
     .sort((a, b) => (b.name.includes(q) - a.name.includes(q)) || b.brands - a.brands)
     .slice(0, 8);
+}
+
+function showSuggestions(q) {
+  const box = $("suggestions");
+  if (!q) { box.hidden = true; box.innerHTML = ""; return; }
+  if (!categories.length) {
+    box.innerHTML = `<button type="button" disabled>카테고리 목록을 불러오는 중이에요. 잠시 후 다시 검색해 보세요.</button>`;
+    box.hidden = false;
+    return;
+  }
+  const hits = findHits(q);
   if (!hits.length) {
     box.innerHTML = `<button type="button" disabled>‘${esc(q)}’ 카테고리를 찾지 못했어요. 다른 말로 검색해 보세요.</button>`;
     box.hidden = false;
@@ -74,23 +144,50 @@ function showSuggestions(q) {
   }
 }
 
-async function loadReport(key, { initial = false, attempt = 0 } = {}) {
-  setStatus("AI들의 답을 해부하는 중…");
-  try {
-    const res = await fetch(`/api/report?key=${encodeURIComponent(key)}`);
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || "리포트를 불러오지 못했습니다.");
-    renderReport(data);
+async function loadReport(key, { initial = false, force = false } = {}) {
+  if (inflight.has(key)) return inflight.get(key);
+  const cached = store.get(`anatomy:report:${key}`);
+  if (!force && fresh(cached, REPORT_TTL_MS)) {
+    currentKey = key;
+    store.set("anatomy:lastKey", key);
+    renderReport(cached.data);
     setStatus("");
-    $("main").scrollIntoView({ behavior: "smooth", block: "start" });
-  } catch (e) {
-    if (initial && attempt < 2) {
-      setStatus("대표 카테고리 리포트를 다시 불러오는 중…");
-      setTimeout(() => loadReport(key, { initial: true, attempt: attempt + 1 }), 4000 * (attempt + 1));
-      return;
-    }
-    setStatus(e.message);
+    hideAlert();
+    return;
   }
+  if (!currentReport) setStatus("AI들의 답을 해부하는 중…");
+  const task = (async () => {
+    try {
+      const res = await fetch(`/api/report?key=${encodeURIComponent(key)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        const err = new Error(data.error || "리포트를 불러오지 못했습니다.");
+        err.retryAfter = data.retryAfter || null;
+        throw err;
+      }
+      store.set(`anatomy:report:${key}`, { at: Date.now(), data });
+      currentKey = key;
+      store.set("anatomy:lastKey", key);
+      renderReport(data);
+      setStatus("");
+      hideAlert();
+      if (!initial) $("main").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (e) {
+      setStatus("");
+      const wait = e.retryAfter ? ` 약 ${e.retryAfter}초 뒤에 다시 시도해 보세요.` : "";
+      // 이미 보여주는 결과가 있으면 지우지 않고, 상단에 오류와 재시도만 띄웁니다.
+      const prefix = currentReport && currentKey !== key
+        ? "선택한 카테고리를 불러오지 못해 이전 결과를 그대로 보여드립니다. "
+        : currentReport
+          ? "최신 데이터로 바꾸지 못해 저장된 결과를 보여드립니다. "
+          : "";
+      showAlert(prefix + e.message + wait, () => loadReport(key, { force: true }));
+    } finally {
+      inflight.delete(key);
+    }
+  })();
+  inflight.set(key, task);
+  return task;
 }
 
 function badgeHtml(b) {

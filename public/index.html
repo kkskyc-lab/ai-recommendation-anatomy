@@ -20,6 +20,13 @@
   <div class="quick" id="quick"></div>
 </header>
 
+<div id="alert" class="alert" role="alert" hidden>
+  <span id="alertMsg"></span>
+  <button type="button" id="alertRetry">다시 시도</button>
+  <button type="button" id="alertClose" aria-label="닫기">✕</button>
+</div>
+<p id="status" class="status" role="status">대표 카테고리 리포트를 불러오는 중…</p>
+
 <main id="main" hidden>
   <section class="report-head">
     <div>
@@ -41,8 +48,6 @@
     <div id="domainList"></div>
   </section>
 </main>
-
-<p id="status" class="status" role="status">대표 카테고리 리포트를 불러오는 중…</p>
 
 <footer>
   <p id="measureLine">측정 주와 출처는 카테고리를 고르면 결과 영역에 표시됩니다.</p>
