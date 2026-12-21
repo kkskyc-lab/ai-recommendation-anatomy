@@ -4,6 +4,35 @@
 const round1 = (n) => Math.round(n * 10) / 10;
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
+// 출처 도메인 분류 라벨: API가 어떤 영문 키를 주든 화면에는 한글만 나갑니다.
+// 매핑에 없는 키는 "기타"로 떨어뜨려 영문 라벨이 새지 않게 합니다.
+export const SOURCE_TYPE_LABELS = {
+  portal: "포털", social: "소셜·영상", directory: "디렉터리·공식", other: "기타",
+  shopping: "쇼핑", ecommerce: "쇼핑", "e-commerce": "쇼핑", marketplace: "쇼핑·마켓플레이스",
+  commerce: "쇼핑", price: "가격비교", comparison: "비교·리뷰", review: "리뷰",
+  news: "뉴스·언론", media: "뉴스·언론", blog: "블로그", community: "커뮤니티",
+  forum: "커뮤니티", cafe: "커뮤니티", video: "영상", youtube: "영상",
+  official: "공식", brand: "브랜드 공식", government: "공공기관", public: "공공기관",
+  education: "교육", finance: "금융", bank: "금융", insurance: "보험",
+  travel: "여행", hotel: "숙박", food: "음식점", restaurant: "음식점",
+  health: "의료·건강", medical: "의료·건강", hospital: "의료·건강",
+  realestate: "부동산", "real-estate": "부동산", job: "채용", jobs: "채용",
+  entertainment: "엔터테인먼트", sports: "스포츠", tech: "기술·IT",
+  wiki: "백과·참고", reference: "백과·참고", search: "검색",
+  map: "지도·지역", local: "지역 정보", booking: "예약", delivery: "배달",
+  beauty: "뷰티", fashion: "패션", auto: "자동차", game: "게임",
+  app: "앱·플랫폼", platform: "플랫폼", service: "서비스", ai: "AI 서비스",
+};
+export function sourceTypeLabel(type) {
+  return SOURCE_TYPE_LABELS[String(type || "").toLowerCase()] || "기타";
+}
+// 집중도 배지 임계값 (툴팁·기준 설명과 코드가 같은 값을 쓰도록 상수로 고정)
+export const SOURCE_SKEW_THRESHOLD = 45;        // 카테고리: 1위 출처 유형 점유율 %
+export const SOURCE_CONCENTRATED_BRAND = 40;   // 후보: 자사 도메인 점유율 %
+export const SOURCE_CONCENTRATED_SINGLE = 55;  // 후보: 단일 도메인 점유율 %
+export const isSelfCitation = (domain) =>
+  ["genrank.com", "www.genrank.com"].includes(normalizeDomain(domain));
+
 // 매트릭스 한 행(엔터티) → 합의도 점수와 편향 배지
 export function analyzeMatrixRow(row, surfaces) {
   const cells = (row.cells || []).map((cell, i) => {
@@ -20,7 +49,7 @@ export function analyzeMatrixRow(row, surfaces) {
   });
   const scored = cells.filter((c) => c.trials > 0);
   if (scored.length === 0) {
-    return { consensus: 0, meanRate: 0, spread: 0, badges: [], cells };
+    return { consensus: 0, meanRate: 0, spread: 0, badges: [], cells, topSurfaces: [] };
   }
   const weightSum = scored.reduce((s, c) => s + c.weight, 0);
   const weightedMean = scored.reduce((s, c) => s + (c.rate / 100) * c.weight, 0) / weightSum;
@@ -51,7 +80,12 @@ export function analyzeMatrixRow(row, surfaces) {
   if (badges.length === 0 && spread <= 0.15 && weightedMean >= 0.25) {
     badges.push({ type: "even", label: "AI들 고르게 추천" });
   }
-  return { consensus, meanRate: round1(weightedMean * 100), spread: round1(spread * 100), badges, cells };
+  // 최고 언급률 모델: 동점이면 전부 묶어 표기할 수 있게 목록으로 반환
+  const maxRate = Math.max(...scored.map((c) => c.rate));
+  const topSurfaces = maxRate > 0
+    ? scored.filter((c) => c.rate === maxRate).map((c) => ({ name: c.surfaceName, rate: c.rate }))
+    : [];
+  return { consensus, meanRate: round1(weightedMean * 100), spread: round1(spread * 100), badges, cells, topSurfaces };
 }
 
 // 순위 변화 → 급상승 신호
@@ -131,7 +165,9 @@ export function sourceProfile(graph) {
     const prev = perDomain.get(domain);
     if (prev) prev.answers += link.answers || 0;
     else perDomain.set(domain, {
-      domain, type: typeByDomain.get(domain) || "other", answers: link.answers || 0,
+      domain, type: typeByDomain.get(domain) || "other",
+      typeLabel: sourceTypeLabel(typeByDomain.get(domain) || "other"),
+      selfCitation: isSelfCitation(domain), answers: link.answers || 0,
     });
   }
   for (const [id, perDomain] of byEntity) {
@@ -142,14 +178,29 @@ export function sourceProfile(graph) {
   const byType = {};
   for (const d of domains) byType[d.type] = (byType[d.type] || 0) + d.answers;
   const typeShare = Object.entries(byType)
-    .map(([type, answers]) => ({ type, answers, share: totalAnswers ? round1((answers / totalAnswers) * 100) : 0 }))
+    .map(([type, answers]) => ({
+      type, typeLabel: sourceTypeLabel(type), answers,
+      share: totalAnswers ? round1((answers / totalAnswers) * 100) : 0,
+    }))
     .sort((a, b) => b.answers - a.answers);
   const top = typeShare[0];
-  const typeLabel = { portal: "포털 중심", social: "소셜·영상 중심", directory: "디렉터리·공식 중심", other: "기타 출처 중심" };
-  const badge = top && top.share >= 45
-    ? { type: "source-skew", label: `출처 ${typeLabel[top.type] || top.type} ${top.share}%` }
-    : { type: "source-even", label: "출처 고르게 분산" };
-  return { byEntity, topDomains: domains.slice(0, 10), typeShare, badge };
+  const badge = top && top.share >= SOURCE_SKEW_THRESHOLD
+    ? { type: "source-skew",
+        label: `출처 ${sourceTypeLabel(top.type)} 중심 ${top.share}% (${top.answers}/${totalAnswers}건)`,
+        title: `기준: 1위 출처 유형 점유율 ${SOURCE_SKEW_THRESHOLD}% 이상이면 집중으로 표시` }
+    : { type: "source-even", label: "출처 고르게 분산",
+        title: `기준: 1위 출처 유형 점유율 ${SOURCE_SKEW_THRESHOLD}% 미만이면 분산으로 표시` };
+  const shown = domains.slice(0, 10).map((d) => ({
+    ...d, typeLabel: sourceTypeLabel(d.type), selfCitation: isSelfCitation(d.domain),
+  }));
+  const omitted = domains.slice(10);
+  const self = domains.find((d) => isSelfCitation(d.domain));
+  return {
+    byEntity, topDomains: shown, typeShare, badge, totalAnswers,
+    omittedDomains: { domains: omitted.length, answers: omitted.reduce((s, d) => s + d.answers, 0) },
+    selfCitation: self ? { domain: self.domain, answers: self.answers,
+      share: totalAnswers ? round1((self.answers / totalAnswers) * 100) : 0 } : null,
+  };
 }
 
 const compactLatin = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -181,8 +232,12 @@ export function anatomySummary(e) {
   } else if (weak) {
     parts.push(`${weak.surface}에서는 상대적으로 약합니다`);
   }
+  if (e.topSurfaces && e.topSurfaces.length >= 2) {
+    parts.push(`최고 언급률은 ${e.topSurfaces.map((t) => t.name).join("·")}가 ${e.topSurfaces[0].rate}%로 동점입니다`);
+  }
   if (e.sourceConcentration && e.sourceConcentration.share >= 40) {
-    parts.push(`근거 출처가 ${e.sourceConcentration.domain}에 ${e.sourceConcentration.share}% 몰려 있습니다`);
+    const c = e.sourceConcentration;
+    parts.push(`근거 출처가 ${c.domain}에 ${c.answers}/${c.total}건, ${c.share}% 몰려 있습니다`);
   }
   if ((e.badges || []).some((b) => b.type === "rising-trend")) {
     parts.push(e.momentum && e.momentum.delta >= 2
@@ -204,6 +259,17 @@ export function anatomySummary(e) {
   return parts.slice(0, 3).join(" · ") + ".";
 }
 
+// 집계 기간(주 단위) 계산: 시작 주와 끝 주를 모두 포함합니다.
+export function windowWeeks(window) {
+  if (!window?.from_week || !window?.to_week) return null;
+  const from = Date.parse(window.from_week), to = Date.parse(window.to_week);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return null;
+  return Math.round((to - from) / (7 * 24 * 3600 * 1000)) + 1;
+}
+function withWeeks(window) {
+  return window ? { ...window, weeks: windowWeeks(window) } : null;
+}
+
 // rankings + matrix + graph + history → 화면용 리포트
 export function buildReport({ rankings, matrix, graph, history }) {
   const surfaces = matrix.surfaces || [];
@@ -214,7 +280,7 @@ export function buildReport({ rankings, matrix, graph, history }) {
   const entities = (rankings.rankings || []).map((r) => {
     const row = matrixById.get(r.id);
     const m = row ? analyzeMatrixRow(row, surfaces)
-      : { consensus: null, meanRate: null, spread: null, badges: [], cells: [] };
+      : { consensus: null, meanRate: null, spread: null, badges: [], cells: [], topSurfaces: [] };
     const points = hist.get(r.id) || [];
     // 기울기는 마지막 방법론 구간 안에서만
     const lastBreak = points.map((p, i) => (p.breakBefore ? i : -1)).reduce((a, b) => Math.max(a, b), 0);
@@ -223,15 +289,19 @@ export function buildReport({ rankings, matrix, graph, history }) {
     const sourceTotal = entitySources.reduce((s, x) => s + x.answers, 0);
     const topSource = entitySources[0] || null;
     const sourceConcentration = topSource && sourceTotal > 0 ? {
-      domain: topSource.domain,
+      domain: topSource.domain, answers: topSource.answers, total: sourceTotal,
       share: round1((topSource.answers / sourceTotal) * 100),
       brandDomain: isBrandDomain(r.name, r.slug, topSource.domain),
+      selfCitation: isSelfCitation(topSource.domain),
     } : null;
+    const omittedSources = entitySources.slice(6);
     const badges = [...m.badges];
-    if (sourceConcentration && sourceConcentration.share >= 40 && sourceConcentration.brandDomain) {
-      badges.push({ type: "source-concentrated", label: "자사·단일 출처 집중" });
-    } else if (sourceConcentration && sourceConcentration.share >= 55) {
-      badges.push({ type: "source-concentrated", label: "단일 출처 집중" });
+    if (sourceConcentration && sourceConcentration.share >= SOURCE_CONCENTRATED_BRAND && sourceConcentration.brandDomain) {
+      badges.push({ type: "source-concentrated", label: "자사·단일 출처 집중",
+        title: `기준: 자사 도메인이 후보 출처의 ${SOURCE_CONCENTRATED_BRAND}% 이상` });
+    } else if (sourceConcentration && sourceConcentration.share >= SOURCE_CONCENTRATED_SINGLE) {
+      badges.push({ type: "source-concentrated", label: "단일 출처 집중",
+        title: `기준: 단일 도메인이 후보 출처의 ${SOURCE_CONCENTRATED_SINGLE}% 이상` });
     }
     const mom = momentum(r.rank, r.previous_rank ?? null, recentPoints);
     const recentGain = recentPoints.length >= 2
@@ -243,10 +313,14 @@ export function buildReport({ rankings, matrix, graph, history }) {
       id: r.id, slug: r.slug, name: r.name, rank: r.rank,
       previousRank: r.previous_rank ?? null, score: r.score,
       consensus: m.consensus, meanRate: m.meanRate, spread: m.spread,
+      topSurfaces: m.topSurfaces || [],
       badges, cells: m.cells,
       momentum: mom,
       history: points,
       sources: entitySources.slice(0, 6),
+      sourcesTotal: sourceTotal,
+      sourcesOmitted: { domains: omittedSources.length,
+        answers: omittedSources.reduce((sum, x) => sum + x.answers, 0) },
       sourceConcentration,
     };
   });
@@ -270,11 +344,14 @@ export function buildReport({ rankings, matrix, graph, history }) {
     weekStart: rankings.week_start,
     previousWeek: rankings.previous_week,
     methodologyVersion: rankings.methodology_version,
-    window: matrix.window || graph.window || null,
+    window: withWeeks(matrix.window || graph.window || null),
     surfaces: surfaces.map((s) => ({ name: s.name, weight: s.weight, role: s.role })),
     sourceBadge: sources.badge,
     sourceTypeShare: sources.typeShare,
     topDomains: sources.topDomains,
+    topDomainsOmitted: sources.omittedDomains,
+    sourceTotalAnswers: sources.totalAnswers,
+    selfCitation: sources.selfCitation,
     entities,
     source: "GenRank.com",
   };

@@ -160,3 +160,49 @@ test("자사 출처 집중·합의도 역전 배지와 1줄 요약", () => {
   assert.ok(palm.badges.some((b) => b.type === "rising-trend"));
   assert.ok(palm.summary.includes("palmtour.co.kr"));
 });
+
+import { sourceTypeLabel, windowWeeks } from "../functions/_lib/analyze.js";
+
+test("최고 언급률 동점 모델을 모두 묶는다", () => {
+  const r = analyzeMatrixRow(row([14, 14, 7]), surfaces);
+  assert.deepEqual(r.topSurfaces.map((t) => t.name), ["AI-A", "AI-B"]);
+});
+
+test("출처 라벨은 한글로 통일되고 미매핑은 기타", () => {
+  assert.equal(sourceTypeLabel("shopping"), "쇼핑");
+  assert.equal(sourceTypeLabel("portal"), "포털");
+  assert.equal(sourceTypeLabel("unknown-xyz"), "기타");
+  const p = sourceProfile({ sources: {
+    domains: [{ domain: "shop.example", type: "shopping", answers: 10 },
+              { domain: "genrank.com", type: "other", answers: 5 }],
+    links: [],
+  }});
+  assert.equal(p.topDomains[0].typeLabel, "쇼핑");
+  assert.equal(p.selfCitation.answers, 5);
+  assert.ok(p.badge.title.includes("45%"));
+});
+
+test("집계 기간 주 수 계산", () => {
+  assert.equal(windowWeeks({ from_week: "2026-11-29", to_week: "2026-12-20" }), 4);
+  assert.equal(windowWeeks(null), null);
+});
+
+test("출처 집중 요약에 분자/분모 병기, 생략 출처 집계", () => {
+  const report = buildReport({
+    rankings: { category: { key: "k", name_ko: "테스트" }, week_start: "2026-12-20",
+      previous_week: "2026-12-13", methodology_version: "7.2", total: 1,
+      rankings: [{ id: "e1", slug: "a", name: "가", rank: 1, score: 1, previous_rank: 1 }] },
+    matrix: { window: { from_week: "2026-11-29", to_week: "2026-12-20" }, surfaces,
+      rows: [{ id: "e1", ...row([14, 14, 14]) }] },
+    graph: { window: null, sources: {
+      domains: [{ domain: "x.example", type: "other", answers: 15 },
+                { domain: "y.example", type: "other", answers: 20 }],
+      links: [{ domain: "x.example", entity_id: "e1", answers: 15 },
+              { domain: "y.example", entity_id: "e1", answers: 20 }] } },
+    history: { weeks: [], points: [] },
+  });
+  const e = report.entities[0];
+  assert.equal(report.window.weeks, 4);
+  assert.ok(e.summary.includes("20/35건, 57.1%"));
+  assert.equal(e.sourcesTotal, 35);
+});

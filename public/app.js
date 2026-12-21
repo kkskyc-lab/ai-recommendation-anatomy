@@ -191,7 +191,21 @@ async function loadReport(key, { initial = false, force = false } = {}) {
 }
 
 function badgeHtml(b) {
-  return `<span class="badge ${esc(b.type)}">${esc(b.label)}</span>`;
+  const title = b.title ? ` title="${esc(b.title)}"` : "";
+  return `<span class="badge ${esc(b.type)}"${title}>${esc(b.label)}</span>`;
+}
+
+// 집계 기간 공통 포맷: 상단 메타와 카드 내부가 같은 계산을 씁니다.
+function periodOf(r) {
+  const w = r?.window;
+  if (!w?.from_week || !w?.to_week) return { range: r?.weekStart || "-", weeks: null, label: "집계 기간" };
+  let weeks = w.weeks ?? null;
+  if (weeks == null) {
+    const diff = Date.parse(w.to_week) - Date.parse(w.from_week);
+    weeks = Number.isFinite(diff) && diff >= 0 ? Math.round(diff / (7 * 24 * 3600 * 1000)) + 1 : null;
+  }
+  return { range: `${w.from_week} ~ ${w.to_week}`, weeks,
+    label: weeks ? `최근 ${weeks}주 (${w.from_week} ~ ${w.to_week})` : `${w.from_week} ~ ${w.to_week}` };
 }
 
 function sparkline(points) {
@@ -235,17 +249,25 @@ function detailHtml(e) {
         <span class="pct">${c.rate}%</span></div>
       <span class="track"><i style="width:${Math.min(100, c.rate)}%"></i></span>
     </div>`).join("");
+  const omitted = e.sourcesOmitted?.answers > 0
+    ? ` · 외 ${e.sourcesOmitted.answers}건 (${e.sourcesOmitted.domains}개 도메인)` : "";
   const srcs = (e.sources || []).length
-    ? e.sources.map((s) => `<b>${esc(s.domain)}</b> ${s.answers}건`).join(" · ")
+    ? e.sources.map((s) => `<b>${esc(s.domain)}</b>${s.selfCitation ? " (GenRank 자체 인용)" : ""} ${s.answers}건`).join(" · ") + omitted
     : "이 후보로 직접 이어진 출처 기록이 아직 적어요.";
+  const tops = e.topSurfaces || [];
+  const topLine = tops.length
+    ? `<p class="src">최고 언급률: <b>${tops.map((t) => esc(t.name)).join(" · ")}</b> ${tops[0].rate}%${tops.length >= 2 ? " (동점)" : ""}</p>` : "";
+  const period = periodOf(currentReport);
   return `<div class="detail">
     ${e.summary ? `<p class="anatomy-summary">${esc(e.summary)}</p>` : ""}
-    <h4>AI 서비스별 언급률 (최근 4주, 질문 중 이 후보가 나온 비율)</h4>
+    <h4>AI 서비스별 언급률 (${esc(period.label)}, 질문 중 이 후보가 나온 비율)</h4>
+    ${topLine}
     ${surfaces || `<p class="src">매트릭스 데이터가 없어요.</p>`}
     <h4>순위 추이</h4>
     ${sparkline(e.history)}
     <h4>근거 출처 도메인</h4>
     <p class="src">${srcs}</p>
+    <p class="src fine">후보별 출처는 해당 후보가 언급된 답변 전체의 도메인 집계입니다.</p>
   </div>`;
 }
 
@@ -269,10 +291,12 @@ function renderQuickSummary(r) {
   const same = overall.id === consensusTop.id;
   $("quickSummary").innerHTML = `
     <h3>이 카테고리 3초 해부 요약</h3>
-    <p>종합 1위는 <b>${esc(overall.name)}</b>(합의도 ${overall.consensus ?? "-"}점),
-    합의도 1위는 <b>${esc(consensusTop.name)}</b>(${consensusTop.consensus}점, 종합 ${consensusTop.rank}위)입니다.
-    ${same ? "두 기준이 일치해 AI들의 선택이 한곳으로 모입니다."
-      : "종합 순위와 AI 합의도가 갈리니, 아래 카드에서 편차와 출처를 확인해 보세요."}</p>`;
+    ${same
+      ? `<p>종합·합의도 1위 모두 <b>${esc(overall.name)}</b>(${overall.consensus ?? "-"}점)입니다.
+         두 기준이 일치해 AI들의 선택이 한곳으로 모입니다.</p>`
+      : `<p>종합 1위는 <b>${esc(overall.name)}</b>(합의도 ${overall.consensus ?? "-"}점),
+         합의도 1위는 <b>${esc(consensusTop.name)}</b>(${consensusTop.consensus}점, 종합 ${consensusTop.rank}위)입니다.
+         종합 순위와 AI 합의도가 갈리니, 아래 카드에서 편차와 출처를 확인해 보세요.</p>`}`;
 }
 
 function renderCards() {
@@ -282,7 +306,9 @@ function renderCards() {
       <button type="button" class="card-head" data-i="${i}" aria-expanded="${i === 0}">
         <span class="rank"><small>종합</small>${e.rank}</span>
         <span><span class="name">${esc(e.name)}</span><br>
-          <span class="momentum ${esc(e.momentum.signal)}">${esc(e.momentum.label)}</span></span>
+          <span class="momentum ${esc(e.momentum.signal)}">${esc(e.momentum.label)}</span>
+          ${sortMode === "spread" && e.spread != null
+            ? `<span class="spread-value">편차 ${e.spread}%p</span>` : ""}</span>
         <span class="score"><b>${e.consensus ?? "-"}</b><span>합의도 점수</span></span>
       </button>
       <div class="bar"><i style="width:${e.consensus ?? 0}%"></i></div>
@@ -314,19 +340,27 @@ function renderReport(r) {
   currentReport = r;
   $("main").hidden = false;
   $("catName").textContent = r.category.name;
-  const win = r.window ? `${r.window.from_week} ~ ${r.window.to_week}` : r.weekStart;
+  const period = periodOf(r);
   $("catMeta").textContent =
-    `측정 주 ${r.weekStart} 시작 · 언급률 창 ${win} · 후보 ${r.category.total}곳 중 상위 ${r.entities.length}곳 · 출처: GenRank.com`;
+    `측정 주 ${r.weekStart} 시작 · 언급률 집계 기간 ${period.range}${period.weeks ? ` (최근 ${period.weeks}주)` : ""} · 후보 ${r.category.total}곳 중 상위 ${r.entities.length}곳 · 출처: GenRank.com`;
   $("sourceBadge").innerHTML = badgeHtml(r.sourceBadge);
   $("measureLine").textContent =
-    `측정 주: ${r.weekStart} 시작 (전주 ${r.previousWeek || "-"}), 방법론 ${r.methodologyVersion || "-"} · 출처: GenRank.com`;
+    `측정 주: ${r.weekStart} 시작 (전주 ${r.previousWeek || "-"}), 방법론 ${r.methodologyVersion || "-"}`;
   renderQuickSummary(r);
   renderCards();
 
-  const typeLabel = { portal: "포털", social: "소셜·영상", directory: "디렉터리·공식", other: "기타" };
-  $("domainList").innerHTML = (r.topDomains || []).map((d) =>
-    `<div class="domain"><b>${esc(d.domain)}</b><span>${esc(typeLabel[d.type] || d.type)} · 답변 ${d.answers}건</span></div>`
-  ).join("") || `<p class="src">출처 데이터가 없어요.</p>`;
+  const omitted = r.topDomainsOmitted?.answers > 0
+    ? `<div class="domain"><b>그 외 출처</b><span>외 ${r.topDomainsOmitted.answers}건 (${r.topDomainsOmitted.domains}개 도메인)</span></div>` : "";
+  $("domainList").innerHTML = ((r.topDomains || []).map((d) =>
+    `<div class="domain"><b>${esc(d.domain)}${d.selfCitation ? " (GenRank 자체 인용)" : ""}</b><span>${esc(d.typeLabel || "기타")} · 답변 ${d.answers}건</span></div>`
+  ).join("") + omitted) || `<p class="src">출처 데이터가 없어요.</p>`;
+  $("sourceNote").textContent =
+    "후보별 출처는 해당 후보가 언급된 답변 전체의 도메인 집계입니다."
+    + (r.selfCitation ? ` genrank.com은 GenRank 자체 인용으로 따로 구분했습니다 (${r.selfCitation.answers}건).` : "");
 }
+
+const toTop = $("toTop");
+addEventListener("scroll", () => { toTop.hidden = scrollY < 600; }, { passive: true });
+toTop.addEventListener("click", () => scrollTo({ top: 0, behavior: "smooth" }));
 
 loadCategories();

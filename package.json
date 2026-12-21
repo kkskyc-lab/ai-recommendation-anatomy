@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "wrangler pages dev public",
-    "test": "node --test test/analyze.test.js"
+    "test": "node --test test/analyze.test.js",
+    "audit": "node scripts/audit.mjs"
   },
   "type": "module",
   "version": "0.1.0"
